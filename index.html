@@ -450,4 +450,231 @@
     function getDateKey(date) {
       const y = date.getFullYear();
       const m = String(date.getMonth() + 1).padStart(2, '0');
-      const d = String(date.getDate()).padStart(2, '0
+      const d = String(date.getDate()).padStart(2, '0');
+      return `${y}-${m}-${d}`;
+    }
+
+    function loadAllData() {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      return raw ? JSON.parse(raw) : {};
+    }
+
+    function saveAllData(data) {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(data));
+    }
+
+    function loadGoals() {
+      const raw = localStorage.getItem(GOAL_KEY);
+      return raw ? JSON.parse(raw) : { p: '', f: '', c: '', k: '' };
+    }
+
+    function saveGoalsToStorage(goals) {
+      localStorage.setItem(GOAL_KEY, JSON.stringify(goals));
+    }
+
+    function getDayData(dateKey) {
+      const allData = loadAllData();
+      if (!allData[dateKey]) {
+        allData[dateKey] = Array.from({ length: 5 }, () => ({ p: '', f: '', c: '', k: '' }));
+        saveAllData(allData);
+      }
+      return allData[dateKey];
+    }
+
+    function calcDayTotals(meals) {
+      let p = 0, f = 0, c = 0, k = 0;
+      if (!meals) return { p, f, c, k };
+      meals.forEach(m => {
+        p += parseFloat(m.p) || 0;
+        f += parseFloat(m.f) || 0;
+        c += parseFloat(m.c) || 0;
+        k += parseFloat(m.k) || 0;
+      });
+      return { p, f, c, k };
+    }
+
+    function round1(val) {
+      return Math.round(val * 10) / 10;
+    }
+
+    function render() {
+      const key = getDateKey(currentDate);
+      const weekdays = ['日', '月', '火', '水', '木', '金', '土'];
+      document.getElementById('dateDisplay').textContent =
+        `${currentDate.getMonth() + 1}/${currentDate.getDate()} (${weekdays[currentDate.getDay()]})`;
+
+      const meals = getDayData(key);
+      const listEl = document.getElementById('mealList');
+      listEl.innerHTML = '';
+
+      meals.forEach((meal, idx) => {
+        const card = document.createElement('div');
+        card.className = 'meal-card';
+        card.innerHTML = `
+          <div class="meal-title"><span class="meal-badge"></span>${idx + 1}食目</div>
+          <div class="input-grid">
+            <div class="input-group p">
+              <label>P</label>
+              <input type="number" inputmode="decimal" step="0.1" value="${meal.p}" placeholder="0" oninput="updateValue(${idx}, 'p', this.value)">
+            </div>
+            <div class="input-group f">
+              <label>F</label>
+              <input type="number" inputmode="decimal" step="0.1" value="${meal.f}" placeholder="0" oninput="updateValue(${idx}, 'f', this.value)">
+            </div>
+            <div class="input-group c">
+              <label>C</label>
+              <input type="number" inputmode="decimal" step="0.1" value="${meal.c}" placeholder="0" oninput="updateValue(${idx}, 'c', this.value)">
+            </div>
+            <div class="input-group k">
+              <label>kcal</label>
+              <input type="number" inputmode="numeric" value="${meal.k}" placeholder="0" oninput="updateValue(${idx}, 'k', this.value)">
+            </div>
+          </div>
+        `;
+        listEl.appendChild(card);
+      });
+
+      updateTotals(meals);
+      updateWeeklyAverage();
+    }
+
+    function updateValue(mealIndex, field, value) {
+      const key = getDateKey(currentDate);
+      const allData = loadAllData();
+      if (!allData[key]) return;
+      allData[key][mealIndex][field] = value;
+      saveAllData(allData);
+      updateTotals(allData[key]);
+      updateWeeklyAverage();
+    }
+
+    function updateGoalUI(suffix, total, goalVal, isKcal) {
+      const bar = document.getElementById(`bar${suffix}`);
+      const rem = document.getElementById(`rem${suffix}`);
+      const goal = parseFloat(goalVal);
+
+      if (!goal || goal <= 0) {
+        bar.style.width = '0%';
+        rem.textContent = '目標未設定';
+        rem.classList.remove('over');
+        return;
+      }
+
+      const pct = Math.min((total / goal) * 100, 100);
+      bar.style.width = `${pct}%`;
+
+      const diff = isKcal ? Math.round(goal - total) : round1(goal - total);
+      if (diff >= 0) {
+        rem.textContent = `あと ${diff}`;
+        rem.classList.remove('over');
+      } else {
+        rem.textContent = `+${Math.abs(diff)} 超過`;
+        rem.classList.add('over');
+      }
+    }
+
+    function updateTotals(meals) {
+      const t = calcDayTotals(meals);
+      const goals = loadGoals();
+
+      document.getElementById('totalP').textContent = round1(t.p);
+      document.getElementById('totalF').textContent = round1(t.f);
+      document.getElementById('totalC').textContent = round1(t.c);
+      document.getElementById('totalK').textContent = Math.round(t.k);
+
+      updateGoalUI('P', t.p, goals.p, false);
+      updateGoalUI('F', t.f, goals.f, false);
+      updateGoalUI('C', t.c, goals.c, false);
+      updateGoalUI('K', t.k, goals.k, true);
+    }
+
+    function updateWeeklyAverage() {
+      const allData = loadAllData();
+      const target = new Date(currentDate.getFullYear(), currentDate.getMonth(), currentDate.getDate());
+      const dayOfWeek = target.getDay(); // 0=日, 1=月, ..., 6=土
+      const diffFromMonday = dayOfWeek === 0 ? 6 : dayOfWeek - 1;
+
+      const monday = new Date(target);
+      monday.setDate(target.getDate() - diffFromMonday);
+
+      const weekdays = ['日', '月', '火', '水', '木', '金', '土'];
+      const rangeLabel = diffFromMonday === 0
+        ? `月 (${monday.getMonth() + 1}/${monday.getDate()})`
+        : `月〜${weekdays[target.getDay()]} (${monday.getMonth() + 1}/${monday.getDate()}〜${target.getMonth() + 1}/${target.getDate()})`;
+
+      let sumP = 0, sumF = 0, sumC = 0, sumK = 0;
+      let validDays = 0;
+
+      for (let i = 0; i <= diffFromMonday; i++) {
+        const d = new Date(monday);
+        d.setDate(monday.getDate() + i);
+        const key = getDateKey(d);
+        const meals = allData[key];
+        const t = calcDayTotals(meals);
+
+        // 入力がある日のみ平均の分母に含める
+        if (t.p > 0 || t.f > 0 || t.c > 0 || t.k > 0) {
+          sumP += t.p;
+          sumF += t.f;
+          sumC += t.c;
+          sumK += t.k;
+          validDays++;
+        }
+      }
+
+      document.getElementById('weeklyRange').textContent = `${rangeLabel}・${validDays}日分`;
+      if (validDays === 0) {
+        document.getElementById('avgP').textContent = '0';
+        document.getElementById('avgF').textContent = '0';
+        document.getElementById('avgC').textContent = '0';
+        document.getElementById('avgK').textContent = '0';
+      } else {
+        document.getElementById('avgP').textContent = round1(sumP / validDays);
+        document.getElementById('avgF').textContent = round1(sumF / validDays);
+        document.getElementById('avgC').textContent = round1(sumC / validDays);
+        document.getElementById('avgK').textContent = Math.round(sumK / validDays);
+      }
+    }
+
+    function changeDate(diff) {
+      currentDate.setDate(currentDate.getDate() + diff);
+      render();
+    }
+
+    function addMeal() {
+      const key = getDateKey(currentDate);
+      const allData = loadAllData();
+      allData[key].push({ p: '', f: '', c: '', k: '' });
+      saveAllData(allData);
+      render();
+    }
+
+    function openGoalModal() {
+      const goals = loadGoals();
+      document.getElementById('goalPInput').value = goals.p || '';
+      document.getElementById('goalFInput').value = goals.f || '';
+      document.getElementById('goalCInput').value = goals.c || '';
+      document.getElementById('goalKInput').value = goals.k || '';
+      document.getElementById('goalModal').classList.add('open');
+    }
+
+    function closeGoalModal() {
+      document.getElementById('goalModal').classList.remove('open');
+    }
+
+    function saveGoals() {
+      const goals = {
+        p: document.getElementById('goalPInput').value,
+        f: document.getElementById('goalFInput').value,
+        c: document.getElementById('goalCInput').value,
+        k: document.getElementById('goalKInput').value
+      };
+      saveGoalsToStorage(goals);
+      closeGoalModal();
+      updateTotals(getDayData(getDateKey(currentDate)));
+    }
+
+    render();
+  </script>
+</body>
+</html>
